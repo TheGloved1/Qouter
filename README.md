@@ -22,4 +22,4 @@ https://raw.githubusercontent.com/TheGloved1/Qouter/fad2a29/packed/qouter-rust.w
 
 The packed component is committed so Sunbird's `Install from URL` can download it as a direct raw file.
 
-Image clipboard copying is still not exposed by Sunbird's typed SDK; the Rust version focuses on producing and sending a real PNG attachment.
+Selecting **Quote** now opens a preview dialog before anything is posted. The dialog shows the generated PNG, lets you cancel, copy the original quote text to the system clipboard, or send the PNG to the channel. Sunbird's typed SDK currently exposes only text clipboard writes, so it cannot copy the binary PNG directly.

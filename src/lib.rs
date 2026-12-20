@@ -6,10 +6,14 @@
 
 use std::io::Cursor;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+
 #[cfg(not(test))]
 use std::cell::RefCell;
 
 use fontdue::Font;
+#[cfg(not(test))]
+use exports::sunbird::plugin::ui_handler::Event as UiEvent;
 #[cfg(not(test))]
 use sunbird::plugin::{
     appearance::fonts,
@@ -17,8 +21,29 @@ use sunbird::plugin::{
     entities::Message,
     http::{Method as HttpMethod, Request as HttpRequest, fetch},
     settings::{self, Kind, Select, Spec, SwitchSpec, Value},
-    types::Icon,
-    ui::{Action, Choice, MessageAction, add_message_action, toast},
+    types::{Icon, Place},
+    ui::{
+        Action,
+        Align,
+        Button,
+        ButtonStyle,
+        Choice,
+        Component,
+        Dialog,
+        DialogSize,
+        Image,
+        MessageAction,
+        Mounted,
+        Node,
+        Space,
+        Stack,
+        Text,
+        TextStyle,
+        add_message_action,
+        copy,
+        open_dialog,
+        toast,
+    },
 };
 
 #[cfg(not(test))]
@@ -201,6 +226,27 @@ struct SendFile {
 #[derive(sunbird_sdk::ToJson)]
 struct SendMessage {
     attachments: Vec<SendFile>,
+}
+
+#[cfg(not(test))]
+struct QuoteDraft {
+    channel: String,
+    filename: String,
+    png: Vec<u8>,
+    copy_text: String,
+}
+
+#[cfg(not(test))]
+struct QuotePreview {
+    _dialog: Mounted,
+    _root: Node,
+    _footer: Node,
+    draft: QuoteDraft,
+}
+
+#[cfg(not(test))]
+thread_local! {
+    static PREVIEW: RefCell<Option<QuotePreview>> = const { RefCell::new(None) };
 }
 
 /// A small dependency-free RGBA canvas. The bitmap font keeps the plugin
@@ -744,7 +790,7 @@ fn render_quote(
 }
 
 #[cfg(not(test))]
-async fn send_quote(message: &Message) -> Result<(), String> {
+async fn build_quote(message: &Message) -> Result<QuoteDraft, String> {
     let channel = message
         .channel()
         .ok_or_else(|| "No channel for message".to_owned())?;
@@ -772,6 +818,23 @@ async fn send_quote(message: &Message) -> Result<(), String> {
         None
     };
     let png = render_quote(&content, &username, avatar.as_ref(), &options)?;
+
+    Ok(QuoteDraft {
+        channel: channel.to_string(),
+        filename,
+        png,
+        copy_text: content,
+    })
+}
+
+#[cfg(not(test))]
+async fn send_quote(draft: QuoteDraft) -> Result<(), String> {
+    let QuoteDraft {
+        channel,
+        filename,
+        png,
+        ..
+    } = draft;
 
     let prepare = PrepareUpload {
         files: vec![PrepareFile {
@@ -836,6 +899,85 @@ async fn send_quote(message: &Message) -> Result<(), String> {
     Ok(())
 }
 
+fn png_data_uri(png: &[u8]) -> String {
+    format!("data:image/png;base64,{}", STANDARD.encode(png))
+}
+
+#[cfg(not(test))]
+fn open_quote_preview(draft: QuoteDraft) -> Result<QuotePreview, String> {
+    let image = Node::create(
+        1,
+        &Component::Image(Image {
+            url: png_data_uri(&draft.png),
+            width: 720,
+            height: 360,
+        }),
+    )?;
+    let hint = Node::create(
+        2,
+        &Component::Text(Text {
+            value: "Preview ready. Send the PNG to this channel, or copy the original quote text."
+                .to_owned(),
+            style: TextStyle::Muted,
+            color: None,
+        }),
+    )?;
+    let root = Node::create(
+        0,
+        &Component::Column(Stack {
+            gap: Space::Sm,
+            align: Align::Stretch,
+            wrap: false,
+        }),
+    )?;
+    root.insert(&image, None);
+    root.insert(&hint, None);
+
+    let footer = Node::create(
+        3,
+        &Component::Row(Stack {
+            gap: Space::Sm,
+            align: Align::Center,
+            wrap: false,
+        }),
+    )?;
+    for (tag, label, style) in [
+        (4, "Cancel", ButtonStyle::Secondary),
+        (5, "Copy quote text", ButtonStyle::Secondary),
+        (6, "Send to channel", ButtonStyle::Primary),
+    ] {
+        let button = Node::create(
+            tag,
+            &Component::Button(Button {
+                label: label.to_owned(),
+                icon: None,
+                style,
+                active: false,
+                disabled: false,
+            }),
+        )?;
+        footer.insert(&button, None);
+    }
+
+    let dialog = open_dialog(
+        &Dialog {
+            title: "Quote preview".to_owned(),
+            subtitle: Some("Review the image before posting it".to_owned()),
+            size: DialogSize::Large,
+        },
+        &root,
+        Some(&footer),
+    )
+    .map_err(|err| format!("could not open preview: {}", err.name()))?;
+
+    Ok(QuotePreview {
+        _dialog: dialog,
+        _root: root,
+        _footer: footer,
+        draft,
+    })
+}
+
 #[cfg(not(test))]
 struct Qouter;
 
@@ -879,9 +1021,47 @@ impl Plugin for Qouter {
     }
 
     async fn message_action(_tag: u32, _child: Option<u32>, message: &Message) {
-        match send_quote(message).await {
-            Ok(()) => toast("Quote PNG sent"),
+        if PREVIEW.with_borrow(|preview| preview.is_some()) {
+            toast("A quote preview is already open");
+            return;
+        }
+        match build_quote(message).await.and_then(open_quote_preview) {
+            Ok(preview) => PREVIEW.set(Some(preview)),
             Err(error) => toast(&format!("Qouter failed: {error}")),
+        }
+    }
+
+    async fn ui_event(tag: u32, event: UiEvent, _place: Place) {
+        if matches!(event, UiEvent::Dismissed) && tag == 0 {
+            PREVIEW.take();
+            return;
+        }
+        if !matches!(event, UiEvent::Press) {
+            return;
+        }
+
+        match tag {
+            4 => {
+                PREVIEW.take();
+            }
+            5 => {
+                PREVIEW.with_borrow(|preview| {
+                    if let Some(preview) = preview {
+                        copy(&preview.draft.copy_text);
+                    }
+                });
+                toast("Quote text copied to the system clipboard");
+            }
+            6 => {
+                let Some(preview) = PREVIEW.take() else {
+                    return;
+                };
+                match send_quote(preview.draft).await {
+                    Ok(()) => toast("Quote PNG sent"),
+                    Err(error) => toast(&format!("Qouter failed: {error}")),
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -1045,6 +1225,25 @@ mod tests {
             comma, apostrophe,
             "comma and apostrophe must remain distinct glyphs"
         );
+    }
+
+    #[test]
+    fn preview_data_uri_contains_the_generated_png() {
+        let png = render_quote(
+            "Preview this image",
+            "Gloves",
+            None,
+            &options("noto-sans"),
+        )
+        .expect("preview quote should render");
+        let uri = png_data_uri(&png);
+        let encoded = uri
+            .strip_prefix("data:image/png;base64,")
+            .expect("preview should use a PNG data URI");
+        let decoded = STANDARD
+            .decode(encoded)
+            .expect("preview data URI should contain valid base64");
+        assert_eq!(decoded, png, "preview must display the exact generated PNG");
     }
 
     #[test]

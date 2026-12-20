@@ -22,4 +22,4 @@ https://raw.githubusercontent.com/TheGloved1/Qouter/6f18d2917d5fa1f6be979aaea618
 
 The packed component is committed so Sunbird's `Install from URL` can download it as a direct raw file.
 
-Selecting **Quote** now opens a preview dialog before anything is posted. The dialog shows the generated PNG, lets you cancel, open a secure copy helper that writes the PNG to the system clipboard, or send the PNG to the channel. Sunbird's typed SDK currently exposes only text clipboard writes, so the helper page uses the browser's image clipboard API after a user click. The PNG stays in the URL fragment and is not sent to the helper server.
+Selecting **Quote** now opens a preview dialog before anything is posted. The dialog shows the generated PNG, lets you cancel, copy the original quote text to the system clipboard, or send the PNG to the channel. Sunbird's typed SDK currently exposes only text clipboard writes, so copying the binary PNG itself requires a future Sunbird host API.

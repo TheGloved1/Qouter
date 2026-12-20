@@ -8,8 +8,8 @@
  *
  * Sunbird JavaScript plugins run in QuickJS rather than a browser page. That
  * means there is no Canvas or file picker available to custom plugins, so the
- * renderer below creates a self-contained SVG and uploads it as a Discord
- * attachment. SVG keeps the quote sharp on every device and needs no bundled
+ * renderer below creates an SVG and uploads it as a Discord attachment. SVG
+ * keeps the quote sharp on every device and needs no bundled
  * binary dependencies.
  */
 

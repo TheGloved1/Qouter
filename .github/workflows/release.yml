@@ -43,6 +43,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes binaryen
 
+      - name: Provide Binaryen compatibility wrapper
+        run: |
+          cat > "$RUNNER_TEMP/wasm-opt-compatible" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          filtered=()
+          for argument in "$@"; do
+            if [[ "$argument" != "--enable-bulk-memory-opt" ]]; then
+              filtered+=("$argument")
+            fi
+          done
+          exec wasm-opt "${filtered[@]}"
+          EOF
+          chmod +x "$RUNNER_TEMP/wasm-opt-compatible"
+
       - name: Add Qouter to the Sunbird plugin workspace
         run: |
           set -euo pipefail
@@ -60,6 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
+          WASM_OPT="$RUNNER_TEMP/wasm-opt-compatible" \
           CARGO_TARGET_DIR="$RUNNER_TEMP/qouter-target" \
             cargo run --quiet --release \
               --manifest-path "$GITHUB_WORKSPACE/sunbird/Cargo.toml" \

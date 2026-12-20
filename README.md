@@ -17,7 +17,7 @@ cargo build --release --target wasm32-wasip1
 The checked-in component can be installed directly from:
 
 ```text
-https://raw.githubusercontent.com/TheGloved1/Qouter/92b45d0a873e5894c3ca4cf19f46ff68fc6ffdba/packed/qouter-rust.wasm
+https://raw.githubusercontent.com/TheGloved1/Qouter/ce422059df9e87553964c85b812d7aa9f6b7e685/packed/qouter-rust.wasm
 ```
 
 The packed component is committed so Sunbird's `Install from URL` can download it as a direct raw file.

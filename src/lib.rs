@@ -1064,6 +1064,7 @@ impl Plugin for Qouter {
         match tag {
             4 => {
                 PREVIEW.take();
+                COPIED_PNG.take();
             }
             5 => {
                 let png = PREVIEW.with_borrow(|preview| {
@@ -1079,6 +1080,7 @@ impl Plugin for Qouter {
                 let Some(preview) = PREVIEW.take() else {
                     return;
                 };
+                COPIED_PNG.take();
                 match send_quote(preview.draft).await {
                     Ok(()) => toast("Quote PNG sent"),
                     Err(error) => toast(&format!("Qouter failed: {error}")),
@@ -1121,6 +1123,7 @@ impl Plugin for Qouter {
             })
         });
         if !has_text_file {
+            COPIED_PNG.take();
             return discord_write_handler::RequestVerdict::Keep;
         }
         let Some(channel) = request.channel else {

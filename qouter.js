@@ -1,5 +1,5 @@
 // @description Create and send an inspirational quote image from a Discord message
-// @version 1.0.0
+// @version 1.0.1
 // @author TheGloved1
 // @permissions discord http
 

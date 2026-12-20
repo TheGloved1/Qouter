@@ -7,7 +7,7 @@ Qouter is a Sunbird port of Equicord's [Quoter](https://github.com/Equicord/Equi
 In Sunbird, open **Settings → Sunbird → Plugins → Install from URL** and paste:
 
 ```text
-https://raw.githubusercontent.com/TheGloved1/Qouter/main/qouter.js
+https://raw.githubusercontent.com/TheGloved1/Qouter/main/qouter.js?v=1.0.1
 ```
 
 The plugin is one JavaScript file, so the same URL works on Android, iOS, Windows, Linux, and macOS. After installation, enable Qouter if Sunbird leaves newly installed plugins disabled.

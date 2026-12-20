@@ -1,7 +1,7 @@
 // @description Create and send an inspirational quote image from a Discord message
 // @version 1.0.0
 // @author TheGloved1
-// @permissions discord,http
+// @permissions discord http
 
 /*
  * Qouter is a Sunbird port of Equicord's Quoter plugin.

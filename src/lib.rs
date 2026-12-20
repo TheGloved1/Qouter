@@ -629,7 +629,7 @@ fn render_quote(
         }
         // Only draw the initial in the fallback panel. It must never be drawn
         // over a real avatar returned by Discord.
-        let initial = username.chars().next().unwrap_or('?').to_ascii_uppercase();
+        let initial = username.chars().next().unwrap_or('?');
         draw_font_centered(
             &mut canvas,
             &font,
@@ -805,7 +805,7 @@ thread_local! {
    settings: Options,
    grants: [discord_write, http],
    description: "Creates and sends a real PNG quote image from a Discord message",
-   version: "1.1.0",
+   version: "1.1.1",
    author: "TheGloved1",
 )]
 impl Plugin for Qouter {

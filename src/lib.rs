@@ -4,10 +4,13 @@
 //! binary HTTP body. It renders a real PNG, uploads the bytes to Discord, and
 //! sends the resulting image attachment into the channel.
 
-use std::cell::RefCell;
 use std::io::Cursor;
 
+#[cfg(not(test))]
+use std::cell::RefCell;
+
 use fontdue::Font;
+#[cfg(not(test))]
 use sunbird::plugin::{
     appearance::fonts,
     discord_write::{Write, WriteMethod, send},
@@ -18,6 +21,7 @@ use sunbird::plugin::{
     ui::{Action, Choice, MessageAction, add_message_action, toast},
 };
 
+#[cfg(not(test))]
 struct Options {
     grayscale: bool,
     show_watermark: bool,
@@ -25,6 +29,15 @@ struct Options {
     font: String,
 }
 
+#[cfg(test)]
+struct Options {
+    grayscale: bool,
+    show_watermark: bool,
+    watermark: String,
+    font: String,
+}
+
+#[cfg(not(test))]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OptionsKey {
     Grayscale,
@@ -33,6 +46,7 @@ enum OptionsKey {
     Font,
 }
 
+#[cfg(not(test))]
 impl std::str::FromStr for OptionsKey {
     type Err = ();
 
@@ -47,6 +61,7 @@ impl std::str::FromStr for OptionsKey {
     }
 }
 
+#[cfg(not(test))]
 fn setting_text(key: &str, default: &str) -> String {
     match settings::get(key) {
         Value::Text(value) => value,
@@ -54,6 +69,7 @@ fn setting_text(key: &str, default: &str) -> String {
     }
 }
 
+#[cfg(not(test))]
 fn setting_switch(key: &str, default: bool) -> bool {
     match settings::get(key) {
         Value::Switch(value) => value,
@@ -61,6 +77,7 @@ fn setting_switch(key: &str, default: bool) -> bool {
     }
 }
 
+#[cfg(not(test))]
 fn setting_choice(value: &str, label: &str) -> settings::Choice {
     settings::Choice {
         value: value.to_owned(),
@@ -68,6 +85,7 @@ fn setting_choice(value: &str, label: &str) -> settings::Choice {
     }
 }
 
+#[cfg(not(test))]
 fn font_choices() -> Vec<settings::Choice> {
     let installed = fonts().unwrap_or_default();
     let installed_label = |family: &str| {
@@ -91,6 +109,7 @@ fn font_choices() -> Vec<settings::Choice> {
     ]
 }
 
+#[cfg(not(test))]
 impl Options {
     fn define() {
         settings::define(&[
@@ -142,6 +161,7 @@ impl Options {
     }
 }
 
+#[cfg(not(test))]
 #[derive(sunbird_sdk::ToJson)]
 struct PrepareFile {
     id: String,
@@ -150,22 +170,26 @@ struct PrepareFile {
     is_clip: bool,
 }
 
+#[cfg(not(test))]
 #[derive(sunbird_sdk::ToJson)]
 struct PrepareUpload {
     files: Vec<PrepareFile>,
 }
 
+#[cfg(not(test))]
 #[derive(sunbird_sdk::FromJson)]
 struct PreparedUpload {
     attachments: Vec<PreparedAttachment>,
 }
 
+#[cfg(not(test))]
 #[derive(sunbird_sdk::FromJson)]
 struct PreparedAttachment {
     upload_url: String,
     upload_filename: String,
 }
 
+#[cfg(not(test))]
 #[derive(sunbird_sdk::ToJson)]
 struct SendFile {
     id: String,
@@ -173,6 +197,7 @@ struct SendFile {
     uploaded_filename: String,
 }
 
+#[cfg(not(test))]
 #[derive(sunbird_sdk::ToJson)]
 struct SendMessage {
     attachments: Vec<SendFile>,
@@ -563,6 +588,7 @@ fn decode_avatar(bytes: &[u8]) -> Option<Avatar> {
     })
 }
 
+#[cfg(not(test))]
 fn avatar_url(message: &Message) -> Option<String> {
     let author = message.json().get("author")?;
     let id = author.get("id")?.text()?;
@@ -703,6 +729,7 @@ fn render_quote(
     canvas.encode()
 }
 
+#[cfg(not(test))]
 async fn send_quote(message: &Message) -> Result<(), String> {
     let channel = message
         .channel()
@@ -795,12 +822,15 @@ async fn send_quote(message: &Message) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(test))]
 struct Qouter;
 
+#[cfg(not(test))]
 thread_local! {
    static ACTION: RefCell<Option<Action>> = const { RefCell::new(None) };
 }
 
+#[cfg(not(test))]
 #[sunbird_sdk::plugin(
    settings: Options,
    grants: [discord_write, http],
@@ -839,5 +869,126 @@ impl Plugin for Qouter {
             Ok(()) => toast("Quote PNG sent"),
             Err(error) => toast(&format!("Qouter failed: {error}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+
+    const BUNDLED_FONTS: [&str; 6] = [
+        "noto-sans",
+        "noto-sans-bold",
+        "noto-serif",
+        "noto-serif-bold",
+        "fira-code",
+        "fira-code-bold",
+    ];
+
+    fn options(font: &str) -> Options {
+        Options {
+            grayscale: false,
+            show_watermark: true,
+            watermark: "Qouter preview".to_owned(),
+            font: font.to_owned(),
+        }
+    }
+
+    fn decode_png(bytes: &[u8]) -> (png::OutputInfo, Vec<u8>) {
+        let decoder = png::Decoder::new(Cursor::new(bytes));
+        let mut reader = decoder.read_info().expect("generated PNG should decode");
+        let mut buffer = vec![0; reader.output_buffer_size()];
+        let info = reader
+            .next_frame(&mut buffer)
+            .expect("generated PNG should have a frame");
+        buffer.truncate(info.buffer_size());
+        (info, buffer)
+    }
+
+    fn preview_dir() -> PathBuf {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("qouter-previews");
+        fs::create_dir_all(&directory).expect("preview directory should be writable");
+        directory
+    }
+
+    fn has_antialiased_text(info: &png::OutputInfo, pixels: &[u8]) -> bool {
+        let channels = match info.color_type {
+            png::ColorType::Rgba => 4,
+            png::ColorType::Rgb => 3,
+            _ => return false,
+        };
+        pixels
+            .chunks_exact(channels)
+            .enumerate()
+            .filter(|(index, _)| {
+                let x = *index as u32 % info.width;
+                let y = *index as u32 / info.width;
+                // The quote text is rendered on the right half over black.
+                x >= 600 && y < 560
+            })
+            .any(|(_, pixel)| {
+                let red = pixel[0];
+                let green = pixel[1];
+                let blue = pixel[2];
+                red == green && green == blue && red > 0 && red < 255
+            })
+    }
+
+    #[test]
+    fn generates_smooth_png_preview_for_every_bundled_font() {
+        let directory = preview_dir();
+        for font in BUNDLED_FONTS {
+            let bytes = render_quote(
+                "Hello, world! Mixed Case 123 — smooth punctuation.",
+                "Gloves",
+                None,
+                &options(font),
+            )
+            .expect("quote rendering should succeed");
+            let (info, pixels) = decode_png(&bytes);
+            assert_eq!((info.width, info.height), (1200, 600));
+            assert_eq!(info.color_type, png::ColorType::Rgba);
+            assert!(
+                has_antialiased_text(&info, &pixels),
+                "{font} preview should contain anti-aliased text pixels"
+            );
+            fs::write(directory.join(format!("{font}.png")), bytes)
+                .expect("preview PNG should be writable");
+        }
+    }
+
+    #[test]
+    fn preserves_case_and_distinguishes_punctuation() {
+        let mixed = render_quote(
+            "Hello, World! mixed Case",
+            "Gloves",
+            None,
+            &options("noto-sans"),
+        )
+        .expect("mixed-case quote should render");
+        let uppercase = render_quote(
+            "HELLO, WORLD! MIXED CASE",
+            "Gloves",
+            None,
+            &options("noto-sans"),
+        )
+        .expect("uppercase quote should render");
+        assert_ne!(
+            mixed, uppercase,
+            "quote rendering must preserve letter case"
+        );
+
+        let comma = render_quote("comma,", "Gloves", None, &options("noto-sans"))
+            .expect("comma quote should render");
+        let apostrophe = render_quote("comma'", "Gloves", None, &options("noto-sans"))
+            .expect("apostrophe quote should render");
+        assert_ne!(
+            comma, apostrophe,
+            "comma and apostrophe must remain distinct glyphs"
+        );
     }
 }

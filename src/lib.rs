@@ -648,7 +648,7 @@ fn render_quote(
         }
     }
 
-    let lines = wrap(&content.to_ascii_uppercase(), 20);
+    let lines = wrap(content, 20);
     let visible = lines.into_iter().take(11).collect::<Vec<_>>();
     let line_height = 34_i32;
     let author_height = 30_i32;
@@ -669,7 +669,7 @@ fn render_quote(
     draw_font_centered(
         &mut canvas,
         &font,
-        &format!("- {}", username.to_ascii_uppercase()),
+        &format!("- {username}"),
         900,
         author_y,
         28.0,
@@ -678,7 +678,7 @@ fn render_quote(
     draw_font_centered(
         &mut canvas,
         &font,
-        &format!("@{}", username.to_ascii_uppercase()),
+        &format!("@{username}"),
         900,
         author_y + 28,
         28.0,
@@ -687,12 +687,12 @@ fn render_quote(
 
     if options.show_watermark && !options.watermark.is_empty() {
         let watermark = options.watermark.chars().take(32).collect::<String>();
-        let width = font_text_width(&font, &watermark.to_ascii_uppercase(), 20.0);
+        let width = font_text_width(&font, &watermark, 20.0);
         let x = 1180 - width / 2;
         draw_font_centered(
             &mut canvas,
             &font,
-            &watermark.to_ascii_uppercase(),
+            &watermark,
             x,
             570,
             20.0,

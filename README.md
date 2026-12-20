@@ -25,7 +25,7 @@ The packed component is committed so Sunbird's `Install from URL` can download i
 Selecting **Quote** now opens a preview dialog before anything is posted. The dialog shows the generated PNG and provides three choices:
 
 - **Send to channel** posts the PNG immediately.
-- **Copy PNG data** copies a `data:image/png;base64,…` text value. Paste it into a Discord message and press Send; Qouter intercepts that value, drops the text, and posts the decoded PNG as a real attachment.
+- **Copy PNG data** copies a `data:image/png;base64,…` text value. Paste it into a Discord message and press Send; Qouter intercepts the value—or Discord's resulting `message.txt` upload—drops the text, and posts the decoded PNG as a real attachment.
 - **Cancel** closes the preview.
 
 This keeps the plugin self-contained while working with Sunbird's text-only system clipboard API.

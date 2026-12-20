@@ -12,15 +12,20 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::cell::RefCell;
 
 #[cfg(not(test))]
+use exports::sunbird::plugin::discord_write_handler;
+#[cfg(not(test))]
 use exports::sunbird::plugin::messages_handler::Verdict as SendVerdict;
 #[cfg(not(test))]
 use exports::sunbird::plugin::ui_handler::Event as UiEvent;
 use fontdue::Font;
 #[cfg(not(test))]
+use sunbird::plugin::discord_write::intercept_requests;
+#[cfg(not(test))]
 use sunbird::plugin::{
     appearance::fonts,
+    discord::{Interceptor, Method, Request, Route},
     discord_write::{Write, WriteMethod, send},
-    entities::Message,
+    entities::{Body, Message},
     host::defer,
     http::{Method as HttpMethod, Request as HttpRequest, fetch},
     messages::{SendHook, hook_send},
@@ -32,6 +37,8 @@ use sunbird::plugin::{
         open_dialog, toast,
     },
 };
+#[cfg(not(test))]
+use sunbird_sdk::Api;
 
 #[cfg(not(test))]
 struct Options {
@@ -888,8 +895,6 @@ fn png_data_uri(png: &[u8]) -> String {
     format!("data:image/png;base64,{}", STANDARD.encode(png))
 }
 
-const PASTE_TAG: u32 = 7;
-
 fn decode_pasted_png(text: &str) -> Option<Vec<u8>> {
     let encoded = text.trim().strip_prefix("data:image/png;base64,")?;
     if encoded.len() > 12 * 1024 * 1024 {
@@ -978,10 +983,19 @@ fn open_quote_preview(draft: QuoteDraft) -> Result<QuotePreview, String> {
 struct Qouter;
 
 #[cfg(not(test))]
+#[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
+enum Hook {
+    Paste,
+    Message,
+}
+
+#[cfg(not(test))]
 thread_local! {
    static ACTION: RefCell<Option<Action>> = const { RefCell::new(None) };
    static SEND: RefCell<Option<SendHook>> = const { RefCell::new(None) };
+   static MESSAGE_INTERCEPTOR: RefCell<Option<Interceptor>> = const { RefCell::new(None) };
    static PENDING_PNGS: RefCell<Vec<(u64, u64, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
+   static COPIED_PNG: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
    static NEXT_PASTE_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
 }
 
@@ -990,7 +1004,7 @@ thread_local! {
    settings: Options,
    grants: [discord_write, http, messages],
    description: "Creates PNG quote images and turns copied PNG data into image messages",
-   version: "1.1.2",
+   version: "1.1.3",
    author: "TheGloved1",
 )]
 impl Plugin for Qouter {
@@ -1010,7 +1024,14 @@ impl Plugin for Qouter {
         )
         .map_err(|err| format!("could not add Quote action: {}", err.name()))?;
         ACTION.set(Some(action));
-        SEND.set(Some(hook_send(PASTE_TAG)));
+        SEND.set(Some(hook_send(Hook::Paste.into())));
+        MESSAGE_INTERCEPTOR.set(Some(intercept_requests(
+            Hook::Message.into(),
+            &Route {
+                method: Some(Method::Post),
+                endpoint: Api::Messages.into(),
+            },
+        )));
         Ok(())
     }
 
@@ -1045,12 +1066,14 @@ impl Plugin for Qouter {
                 PREVIEW.take();
             }
             5 => {
-                PREVIEW.with_borrow(|preview| {
-                    if let Some(preview) = preview {
-                        copy(&png_data_uri(&preview.draft.png));
-                    }
+                let png = PREVIEW.with_borrow(|preview| {
+                    preview.as_ref().map(|preview| preview.draft.png.clone())
                 });
-                toast("PNG data copied — paste it into Discord and send to create an image");
+                if let Some(png) = png {
+                    copy(&png_data_uri(&png));
+                    COPIED_PNG.set(Some(png));
+                    toast("PNG data copied — paste it into Discord and send to create an image");
+                }
             }
             6 => {
                 let Some(preview) = PREVIEW.take() else {
@@ -1078,12 +1101,46 @@ impl Plugin for Qouter {
             id
         });
         PENDING_PNGS.with_borrow_mut(|pending| pending.push((id, channel, png)));
-        defer(PASTE_TAG, id);
+        defer(Hook::Paste.into(), id);
         SendVerdict::Drop
     }
 
+    fn discord_request(
+        tag: u32,
+        request: Request,
+        body: &Body,
+    ) -> discord_write_handler::RequestVerdict {
+        if tag != Hook::Message.into() {
+            return discord_write_handler::RequestVerdict::Keep;
+        }
+        let has_text_file = body.messages().into_iter().any(|message| {
+            message.attachments().into_iter().any(|attachment| {
+                attachment
+                    .filename()
+                    .is_some_and(|filename| filename == "message.txt")
+            })
+        });
+        if !has_text_file {
+            return discord_write_handler::RequestVerdict::Keep;
+        }
+        let Some(channel) = request.channel else {
+            return discord_write_handler::RequestVerdict::Keep;
+        };
+        let Some(png) = COPIED_PNG.take() else {
+            return discord_write_handler::RequestVerdict::Keep;
+        };
+        let id = NEXT_PASTE_ID.with(|next| {
+            let id = next.get();
+            next.set(id.wrapping_add(1).max(1));
+            id
+        });
+        PENDING_PNGS.with_borrow_mut(|pending| pending.push((id, channel, png)));
+        defer(Hook::Paste.into(), id);
+        discord_write_handler::RequestVerdict::Drop
+    }
+
     async fn deferred(tag: u32, id: u64) {
-        if tag != PASTE_TAG {
+        if tag != Hook::Paste.into() {
             return;
         }
         let Some((_, channel, png)) = PENDING_PNGS.with_borrow_mut(|pending| {

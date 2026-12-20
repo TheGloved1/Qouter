@@ -1,31 +1,27 @@
-# Qouter
+# Qouter Rust
 
-Qouter is a Sunbird port of Equicord's [Quoter](https://github.com/Equicord/Equicord/tree/main/src/equicordplugins/quoter). It adds a **Quote** action to message long-press/context menus, creates an inspirational quote image from the selected message, and can send that image back to the current channel.
+This branch is the Rust/WASM implementation of Qouter. It keeps the quote controls in Sunbird plugin settings and adds a **Quote** message action.
 
-## Install from URL
+Unlike the JavaScript prototype, this version uses the Rust SDK's binary HTTP request body to upload actual PNG bytes to Discord. It no longer sends SVG source as a text attachment. The renderer uses a self-contained bitmap font and decodes the author's Discord avatar when its hash is present in the message JSON, with a generated fallback panel otherwise.
 
-In Sunbird, open **Settings → Sunbird → Plugins → Install from URL** and paste:
+## Build
 
-```text
-https://raw.githubusercontent.com/TheGloved1/Qouter/851ab82da0944f748ed29ab1359a14a9dc85c14b/qouter.js
+This is a standalone Sunbird plugin crate. Build it for Sunbird's WASI target:
+
+```sh
+cargo build --release --target wasm32-wasip1
 ```
 
-The plugin is one JavaScript file, so the same URL works on Android, iOS, Windows, Linux, and macOS. After installation, enable Qouter if Sunbird leaves newly installed plugins disabled.
+The resulting component file is:
 
-## Use
+```text
+packed/qouter-rust.wasm
+```
 
-1. Long-press or open the context menu for a message containing text.
-2. Choose **Quote**.
-3. Press **Send to channel**.
+Install that `.wasm` file from a URL or local file in Sunbird. The checked-in component can be installed directly from:
 
-The plugin settings control the quote font, grayscale, and optional watermark. **Copy SVG** is also available if you want to save or edit the generated image yourself.
+```text
+https://raw.githubusercontent.com/TheGloved1/Qouter/rust-port/packed/qouter-rust.wasm
+```
 
-## Port notes
-
-Equicord runs inside Discord's browser renderer and can use Canvas to export PNG/GIF files. Sunbird custom JavaScript runs in QuickJS and does not expose browser Canvas or a local file-save API, so Qouter renders an SVG and uploads it through Discord's authenticated attachment API. The avatar is referenced from Discord's CDN, while the quote text and layout are included in the SVG. The output remains an image attachment and scales cleanly on every device; GIF export and the Equicord modal preview are not available in this runtime.
-
-Qouter requests `discord` to prepare/send the attachment and `http` to upload the generated SVG to Discord's attachment host. No third-party service is used.
-
-## License and attribution
-
-This project is distributed under the GNU General Public License v3.0 or later. It is a Sunbird adaptation of the Quoter feature from Equicord/Vencord, whose upstream source is GPL-3.0-or-later.
+Image clipboard copying is still not exposed by Sunbird's typed SDK; the Rust version focuses on producing and sending a real PNG attachment.

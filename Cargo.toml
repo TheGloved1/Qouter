@@ -1,0 +1,12 @@
+[package]
+name = "qouter-rust"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+png = "0.17"
+sunbird-sdk = { git = "https://github.com/sunbird-tools/sunbird.git", package = "sunbird-sdk" }

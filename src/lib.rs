@@ -12,6 +12,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::cell::RefCell;
 
 #[cfg(not(test))]
+use exports::sunbird::plugin::messages_handler::Verdict as SendVerdict;
+#[cfg(not(test))]
 use exports::sunbird::plugin::ui_handler::Event as UiEvent;
 use fontdue::Font;
 #[cfg(not(test))]
@@ -19,7 +21,9 @@ use sunbird::plugin::{
     appearance::fonts,
     discord_write::{Write, WriteMethod, send},
     entities::Message,
+    host::defer,
     http::{Method as HttpMethod, Request as HttpRequest, fetch},
+    messages::{SendHook, hook_send},
     settings::{self, Kind, Select, Spec, SwitchSpec, Value},
     types::{Icon, Place},
     ui::{
@@ -216,7 +220,6 @@ struct QuoteDraft {
     channel: String,
     filename: String,
     png: Vec<u8>,
-    copy_text: String,
 }
 
 #[cfg(not(test))]
@@ -806,7 +809,6 @@ async fn build_quote(message: &Message) -> Result<QuoteDraft, String> {
         channel: channel.to_string(),
         filename,
         png,
-        copy_text: content,
     })
 }
 
@@ -886,6 +888,17 @@ fn png_data_uri(png: &[u8]) -> String {
     format!("data:image/png;base64,{}", STANDARD.encode(png))
 }
 
+const PASTE_TAG: u32 = 7;
+
+fn decode_pasted_png(text: &str) -> Option<Vec<u8>> {
+    let encoded = text.trim().strip_prefix("data:image/png;base64,")?;
+    if encoded.len() > 12 * 1024 * 1024 {
+        return None;
+    }
+    let png = STANDARD.decode(encoded).ok()?;
+    png.starts_with(b"\x89PNG\r\n\x1a\n").then_some(png)
+}
+
 #[cfg(not(test))]
 fn open_quote_preview(draft: QuoteDraft) -> Result<QuotePreview, String> {
     let image = Node::create(
@@ -899,7 +912,7 @@ fn open_quote_preview(draft: QuoteDraft) -> Result<QuotePreview, String> {
     let hint = Node::create(
         2,
         &Component::Text(Text {
-            value: "Preview ready. Send the PNG to this channel, or copy the original quote text."
+            value: "Preview ready. Send the PNG, or copy its data and paste it into Discord."
                 .to_owned(),
             style: TextStyle::Muted,
             color: None,
@@ -926,7 +939,7 @@ fn open_quote_preview(draft: QuoteDraft) -> Result<QuotePreview, String> {
     )?;
     for (tag, label, style) in [
         (4, "Cancel", ButtonStyle::Secondary),
-        (5, "Copy quote text", ButtonStyle::Secondary),
+        (5, "Copy PNG data", ButtonStyle::Secondary),
         (6, "Send to channel", ButtonStyle::Primary),
     ] {
         let button = Node::create(
@@ -967,14 +980,17 @@ struct Qouter;
 #[cfg(not(test))]
 thread_local! {
    static ACTION: RefCell<Option<Action>> = const { RefCell::new(None) };
+   static SEND: RefCell<Option<SendHook>> = const { RefCell::new(None) };
+   static PENDING_PNGS: RefCell<Vec<(u64, u64, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
+   static NEXT_PASTE_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
 }
 
 #[cfg(not(test))]
 #[sunbird_sdk::plugin(
    settings: Options,
-   grants: [discord_write, http],
-   description: "Creates and sends a real PNG quote image from a Discord message",
-   version: "1.1.1",
+   grants: [discord_write, http, messages],
+   description: "Creates PNG quote images and turns copied PNG data into image messages",
+   version: "1.1.2",
    author: "TheGloved1",
 )]
 impl Plugin for Qouter {
@@ -994,6 +1010,7 @@ impl Plugin for Qouter {
         )
         .map_err(|err| format!("could not add Quote action: {}", err.name()))?;
         ACTION.set(Some(action));
+        SEND.set(Some(hook_send(PASTE_TAG)));
         Ok(())
     }
 
@@ -1030,10 +1047,10 @@ impl Plugin for Qouter {
             5 => {
                 PREVIEW.with_borrow(|preview| {
                     if let Some(preview) = preview {
-                        copy(&preview.draft.copy_text);
+                        copy(&png_data_uri(&preview.draft.png));
                     }
                 });
-                toast("Quote text copied to the system clipboard");
+                toast("PNG data copied — paste it into Discord and send to create an image");
             }
             6 => {
                 let Some(preview) = PREVIEW.take() else {
@@ -1045,6 +1062,46 @@ impl Plugin for Qouter {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn send(_tag: u32, text: String, place: Place) -> SendVerdict {
+        let Some(channel) = place.channel else {
+            return SendVerdict::Keep;
+        };
+        let Some(png) = decode_pasted_png(&text) else {
+            return SendVerdict::Keep;
+        };
+        let id = NEXT_PASTE_ID.with(|next| {
+            let id = next.get();
+            next.set(id.wrapping_add(1).max(1));
+            id
+        });
+        PENDING_PNGS.with_borrow_mut(|pending| pending.push((id, channel, png)));
+        defer(PASTE_TAG, id);
+        SendVerdict::Drop
+    }
+
+    async fn deferred(tag: u32, id: u64) {
+        if tag != PASTE_TAG {
+            return;
+        }
+        let Some((_, channel, png)) = PENDING_PNGS.with_borrow_mut(|pending| {
+            pending
+                .iter()
+                .position(|entry| entry.0 == id)
+                .map(|index| pending.remove(index))
+        }) else {
+            return;
+        };
+        let draft = QuoteDraft {
+            channel: channel.to_string(),
+            filename: format!("qouter-pasted-{id}.png"),
+            png,
+        };
+        match send_quote(draft).await {
+            Ok(()) => toast("Pasted PNG sent as an image"),
+            Err(error) => toast(&format!("Qouter failed: {error}")),
         }
     }
 }
@@ -1222,6 +1279,15 @@ mod tests {
             .decode(encoded)
             .expect("preview data URI should contain valid base64");
         assert_eq!(decoded, png, "preview must display the exact generated PNG");
+    }
+
+    #[test]
+    fn pasted_png_data_uri_round_trips_to_png_bytes() {
+        let png = render_quote("Paste this image", "Gloves", None, &options("noto-sans"))
+            .expect("paste quote should render");
+        let encoded = png_data_uri(&png);
+        assert_eq!(decode_pasted_png(&encoded), Some(png));
+        assert!(decode_pasted_png("data:image/png;base64,not-a-png").is_none());
     }
 
     #[test]

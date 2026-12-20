@@ -1,0 +1,80 @@
+name: Release Qouter Rust plugin
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create, for example v1.2.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+    steps:
+      - name: Check out Qouter
+        uses: actions/checkout@v4
+
+      - name: Install the Sunbird Rust toolchain
+        run: |
+          rustup toolchain install nightly-2026-11-20 \
+            --profile minimal \
+            --component rust-src \
+            --target wasm32-unknown-unknown
+
+      - name: Check out the matching Sunbird SDK and packer
+        uses: actions/checkout@v4
+        with:
+          repository: sunbird-tools/sunbird
+          ref: d08d6cd7451eef0c90f2cf50b74970252a40763d
+          path: sunbird
+
+      - name: Install WebAssembly optimizer
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes binaryen
+
+      - name: Add Qouter to the Sunbird plugin workspace
+        run: |
+          set -euo pipefail
+          mkdir -p sunbird/plugins/qouter-rust
+          rsync -a \
+            --exclude='.git' \
+            --exclude='target' \
+            --exclude='packed' \
+            --exclude='sunbird' \
+            ./ sunbird/plugins/qouter-rust/
+          sed -i '/"quick-mention",/i\  "qouter-rust",' sunbird/plugins/Cargo.toml
+          mv sunbird/plugins/.cargo/config.toml "$RUNNER_TEMP/sunbird-plugin-config.toml"
+
+      - name: Build the WebAssembly component
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          CARGO_TARGET_DIR="$RUNNER_TEMP/qouter-target" \
+            cargo run --quiet --release \
+              --manifest-path "$GITHUB_WORKSPACE/sunbird/Cargo.toml" \
+              -p plugin-pack -- \
+              "$GITHUB_WORKSPACE/sunbird/plugins/qouter-rust" \
+              --out "$GITHUB_WORKSPACE/dist"
+          test -s dist/qouter-rust.wasm
+          file dist/qouter-rust.wasm
+
+      - name: Create GitHub Release and upload the component
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$RELEASE_TAG" \
+            dist/qouter-rust.wasm \
+            --target "$GITHUB_SHA" \
+            --title "Qouter Rust $RELEASE_TAG" \
+            --generate-notes

@@ -6,24 +6,16 @@ Unlike the JavaScript prototype, this version uses the Rust SDK's binary HTTP re
 
 The font is selected from the plugin's settings dropdown. Qouter bundles Noto Sans, Noto Serif, and Fira Code in regular and bold variants. Sunbird can report installed font family names on desktop, but its WASM API does not expose arbitrary host font files to plugins, so the bundled choices render consistently on every device and are labeled as installed when Sunbird reports the matching family.
 
-## Build
+## Releases and installation
 
-This is a standalone Sunbird plugin crate. Build it for Sunbird's WASI target:
+Push a `v*` tag to build the Sunbird WebAssembly component and attach it to a GitHub Release. The workflow also supports manually creating a release from the Actions tab.
 
-```sh
-cargo build --release --target wasm32-wasip1
-```
-
-The resulting component file is:
+Install the latest release in Sunbird with:
 
 ```text
-packed/qouter-rust.wasm
+https://github.com/TheGloved1/Qouter/releases/latest/download/qouter-rust.wasm
 ```
 
-Install that `.wasm` file from a URL or local file in Sunbird. The checked-in component can be installed directly from:
-
-```text
-https://raw.githubusercontent.com/TheGloved1/Qouter/rust-port/packed/qouter-rust.wasm
-```
+The generated `.wasm` is intentionally kept as a GitHub Release asset rather than committed to this repository.
 
 Image clipboard copying is still not exposed by Sunbird's typed SDK; the Rust version focuses on producing and sending a real PNG attachment.

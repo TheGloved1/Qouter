@@ -805,7 +805,7 @@ thread_local! {
    settings: Options,
    grants: [discord_write, http],
    description: "Creates and sends a real PNG quote image from a Discord message",
-   version: "1.1.0",
+   version: "1.1.1",
    author: "TheGloved1",
 )]
 impl Plugin for Qouter {

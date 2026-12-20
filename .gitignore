@@ -1,2 +1,4 @@
 /target/
 /packed/
+/dist/
+/.sunbird-build/

@@ -8,7 +8,21 @@ The font is selected from the plugin's settings dropdown. Qouter bundles Noto Sa
 
 ## Releases and installation
 
-Push a `v*` tag to build the Sunbird WebAssembly component and attach it to a GitHub Release. The workflow also supports manually creating a release from the Actions tab.
+Build and publish releases locally with the included script:
+
+```sh
+./scripts/release.sh v1.2.0
+```
+
+It builds the component locally, creates and pushes the tag, and uploads the resulting `.wasm` with GitHub CLI. The Sunbird checkout and build cache are kept in `.sunbird-build/` so later releases do not start from scratch.
+
+For a build check before every commit, enable the tracked hook once:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The hook builds locally but does not publish a release automatically.
 
 Install the latest release in Sunbird with:
 

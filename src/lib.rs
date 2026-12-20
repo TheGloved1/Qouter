@@ -70,31 +70,24 @@ fn setting_choice(value: &str, label: &str) -> settings::Choice {
 
 fn font_choices() -> Vec<settings::Choice> {
     let installed = fonts().unwrap_or_default();
-    let noto_installed = installed
-        .iter()
-        .any(|family| family.eq_ignore_ascii_case("Noto Sans"));
-    let bold_installed = installed.iter().any(|family| {
-        family.eq_ignore_ascii_case("Noto Sans Bold")
-            || family.eq_ignore_ascii_case("Noto Sans:style=Bold")
-    });
+    let installed_label = |family: &str| {
+        if installed
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(family))
+        {
+            format!("{family} (installed)")
+        } else {
+            format!("{family} (bundled)")
+        }
+    };
 
     vec![
-        setting_choice(
-            "noto-sans",
-            if noto_installed {
-                "Noto Sans (installed)"
-            } else {
-                "Noto Sans (bundled)"
-            },
-        ),
-        setting_choice(
-            "noto-sans-bold",
-            if bold_installed {
-                "Noto Sans Bold (installed)"
-            } else {
-                "Noto Sans Bold (bundled)"
-            },
-        ),
+        setting_choice("noto-sans", &installed_label("Noto Sans")),
+        setting_choice("noto-sans-bold", &installed_label("Noto Sans Bold")),
+        setting_choice("noto-serif", &installed_label("Noto Serif")),
+        setting_choice("noto-serif-bold", &installed_label("Noto Serif Bold")),
+        setting_choice("fira-code", &installed_label("Fira Code")),
+        setting_choice("fira-code-bold", &installed_label("Fira Code Bold")),
     ]
 }
 
@@ -420,12 +413,19 @@ fn draw_centered_bitmap(
 
 const NOTO_SANS: &[u8] = include_bytes!("../assets/noto-sans-regular.ttf");
 const NOTO_SANS_BOLD: &[u8] = include_bytes!("../assets/noto-sans-bold.ttf");
+const NOTO_SERIF: &[u8] = include_bytes!("../assets/noto-serif-regular.ttf");
+const NOTO_SERIF_BOLD: &[u8] = include_bytes!("../assets/noto-serif-bold.ttf");
+const FIRA_CODE: &[u8] = include_bytes!("../assets/fira-code-regular.ttf");
+const FIRA_CODE_BOLD: &[u8] = include_bytes!("../assets/fira-code-bold.ttf");
 
 fn quote_font(name: &str) -> Font {
-    let bytes = if name == "noto-sans-bold" {
-        NOTO_SANS_BOLD
-    } else {
-        NOTO_SANS
+    let bytes = match name {
+        "noto-sans-bold" => NOTO_SANS_BOLD,
+        "noto-serif" => NOTO_SERIF,
+        "noto-serif-bold" => NOTO_SERIF_BOLD,
+        "fira-code" => FIRA_CODE,
+        "fira-code-bold" => FIRA_CODE_BOLD,
+        _ => NOTO_SANS,
     };
     Font::from_bytes(bytes, fontdue::FontSettings::default())
         .expect("bundled Qouter font must be valid")
@@ -443,7 +443,7 @@ fn draw_font_text(
     font: &Font,
     text: &str,
     x: i32,
-    y: i32,
+    baseline_y: i32,
     size: f32,
     color: [u8; 4],
 ) {
@@ -459,7 +459,10 @@ fn draw_font_text(
                 let alpha = ((color[3] as u16 * coverage) / 255) as u8;
                 canvas.blend(
                     cursor_x.round() as i32 + metrics.xmin + bitmap_x as i32,
-                    y + bitmap_y as i32,
+                    // `fontdue` returns the glyph bitmap relative to its
+                    // baseline. Ignoring `ymin` makes descenders such as
+                    // commas render at the top of the glyph like apostrophes.
+                    baseline_y - metrics.ymin - metrics.height as i32 + bitmap_y as i32,
                     [color[0], color[1], color[2], alpha],
                 );
             }
@@ -478,7 +481,18 @@ fn draw_font_centered(
     color: [u8; 4],
 ) {
     let width = font_text_width(font, text, size);
-    draw_font_text(canvas, font, text, center_x - width / 2, y, size, color);
+    let ascent = font
+        .horizontal_line_metrics(size)
+        .map_or(size.ceil() as i32, |metrics| metrics.ascent.ceil() as i32);
+    draw_font_text(
+        canvas,
+        font,
+        text,
+        center_x - width / 2,
+        y + ascent,
+        size,
+        color,
+    );
 }
 
 fn wrap(text: &str, max_chars: usize) -> Vec<String> {

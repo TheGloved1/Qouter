@@ -4,7 +4,7 @@ This branch is the Rust/WASM implementation of Qouter. It keeps the quote contro
 
 Unlike the JavaScript prototype, this version uses the Rust SDK's binary HTTP request body to upload actual PNG bytes to Discord. It no longer sends SVG source as a text attachment. The renderer uses bundled TrueType fonts and decodes the author's Discord avatar when its hash is present in the message JSON, with a generated fallback panel otherwise. The fallback initial is only drawn when no avatar can be decoded.
 
-The font is selected from the plugin's settings dropdown. Sunbird can report installed font family names on desktop, but its WASM API does not expose arbitrary host font files to plugins, so Qouter bundles the fonts it can render consistently on every device and labels Noto Sans as installed when Sunbird reports it.
+The font is selected from the plugin's settings dropdown. Qouter bundles Noto Sans, Noto Serif, and Fira Code in regular and bold variants. Sunbird can report installed font family names on desktop, but its WASM API does not expose arbitrary host font files to plugins, so the bundled choices render consistently on every device and are labeled as installed when Sunbird reports the matching family.
 
 ## Build
 

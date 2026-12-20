@@ -676,9 +676,23 @@ fn render_quote(
 
     let lines = wrap(content, 20);
     let visible = lines.into_iter().take(11).collect::<Vec<_>>();
-    let line_height = 34_i32;
-    let author_height = 30_i32;
-    let total = visible.len() as i32 * line_height + 60 + author_height + 28;
+    // Scale long quotes down instead of squeezing 42px glyphs into a fixed
+    // line height. This keeps short quotes prominent while preserving clear
+    // breathing room for messages that wrap onto many lines.
+    let line_count = visible.len().max(1) as f32;
+    let body_size = (400.0 / (line_count * 1.18)).clamp(24.0, 42.0);
+    let line_height = (body_size * 1.18).ceil() as i32;
+    let author_size = (body_size * 0.60).clamp(18.0, 26.0);
+    let handle_size = (body_size * 0.44).clamp(15.0, 20.0);
+    let author_gap = (body_size * 0.60).round() as i32;
+    let handle_gap = 6_i32;
+    let author_height = (author_size * 1.2).ceil() as i32;
+    let handle_height = (handle_size * 1.2).ceil() as i32;
+    let total = visible.len() as i32 * line_height
+        + author_gap
+        + author_height
+        + handle_gap
+        + handle_height;
     let first_y = (600 - total) / 2;
     for (index, line) in visible.iter().enumerate() {
         draw_font_centered(
@@ -687,18 +701,18 @@ fn render_quote(
             line,
             900,
             first_y + index as i32 * line_height,
-            42.0,
+            body_size,
             [255, 255, 255, 255],
         );
     }
-    let author_y = first_y + visible.len() as i32 * line_height + 60;
+    let author_y = first_y + visible.len() as i32 * line_height + author_gap;
     draw_font_centered(
         &mut canvas,
         &font,
         &format!("- {username}"),
         900,
         author_y,
-        28.0,
+        author_size,
         [255, 255, 255, 255],
     );
     draw_font_centered(
@@ -706,8 +720,8 @@ fn render_quote(
         &font,
         &format!("@{username}"),
         900,
-        author_y + 28,
-        28.0,
+        author_y + author_height + handle_gap,
+        handle_size,
         [150, 150, 150, 255],
     );
 
@@ -915,6 +929,20 @@ mod tests {
         directory
     }
 
+    fn sample_avatar() -> Avatar {
+        let mut pixels = Vec::with_capacity(512 * 512 * 4);
+        for y in 0..512_u32 {
+            for x in 0..512_u32 {
+                pixels.extend_from_slice(&[(x / 2) as u8, (y / 2) as u8, 190, 255]);
+            }
+        }
+        Avatar {
+            width: 512,
+            height: 512,
+            pixels,
+        }
+    }
+
     fn has_antialiased_text(info: &png::OutputInfo, pixels: &[u8]) -> bool {
         let channels = match info.color_type {
             png::ColorType::Rgba => 4,
@@ -959,6 +987,33 @@ mod tests {
             fs::write(directory.join(format!("{font}.png")), bytes)
                 .expect("preview PNG should be writable");
         }
+
+        let long_quote = render_quote(
+            "This longer message checks responsive type sizing, clean line spacing, and smooth punctuation across a full quote card.",
+            "Gloves",
+            None,
+            &options("noto-sans"),
+        )
+        .expect("long quote rendering should succeed");
+        let (info, pixels) = decode_png(&long_quote);
+        assert_eq!((info.width, info.height), (1200, 600));
+        assert!(has_antialiased_text(&info, &pixels));
+        fs::write(directory.join("long-quote.png"), long_quote)
+            .expect("long quote preview should be writable");
+
+        let avatar = sample_avatar();
+        let avatar_quote = render_quote(
+            "Real avatar path with smooth text.",
+            "Gloves",
+            Some(&avatar),
+            &options("noto-sans"),
+        )
+        .expect("avatar quote rendering should succeed");
+        let (info, pixels) = decode_png(&avatar_quote);
+        assert_eq!((info.width, info.height), (1200, 600));
+        fs::write(directory.join("avatar-preview.png"), avatar_quote)
+            .expect("avatar preview should be writable");
+        assert!(pixels.len() >= (info.width * info.height * 4) as usize);
     }
 
     #[test]
@@ -990,5 +1045,26 @@ mod tests {
             comma, apostrophe,
             "comma and apostrophe must remain distinct glyphs"
         );
+    }
+
+    #[test]
+    fn does_not_draw_fallback_initial_over_a_real_avatar() {
+        let avatar = sample_avatar();
+        let first = render_quote("Same quote", "Alice", Some(&avatar), &options("noto-sans"))
+            .expect("first avatar quote should render");
+        let second = render_quote("Same quote", "Zelda", Some(&avatar), &options("noto-sans"))
+            .expect("second avatar quote should render");
+        let (first_info, first_pixels) = decode_png(&first);
+        let (second_info, second_pixels) = decode_png(&second);
+        assert_eq!(first_info, second_info);
+        let row_bytes = first_info.width as usize * 4;
+        for row in 0..first_info.height as usize {
+            let left_end = row * row_bytes + 600 * 4;
+            assert_eq!(
+                &first_pixels[row * row_bytes..left_end],
+                &second_pixels[row * row_bytes..left_end],
+                "avatar half changed with the username initial"
+            );
+        }
     }
 }

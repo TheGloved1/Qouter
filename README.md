@@ -6,30 +6,20 @@ Unlike the JavaScript prototype, this version uses the Rust SDK's binary HTTP re
 
 The font is selected from the plugin's settings dropdown. Qouter bundles Noto Sans, Noto Serif, and Fira Code in regular and bold variants. Sunbird can report installed font family names on desktop, but its WASM API does not expose arbitrary host font files to plugins, so the bundled choices render consistently on every device and are labeled as installed when Sunbird reports the matching family.
 
-## Releases and installation
+## Build and installation
 
-Build and publish releases locally with the included script:
-
-```sh
-./scripts/release.sh v1.2.0
-```
-
-It builds the component locally, creates and pushes the tag, and uploads the resulting `.wasm` with GitHub CLI. The Sunbird checkout and build cache are kept in `.sunbird-build/` so later releases do not start from scratch.
-
-For a build check before every commit, enable the tracked hook once:
+This is a standalone Sunbird plugin crate. Build it for Sunbird's WASI target:
 
 ```sh
-git config core.hooksPath .githooks
+cargo build --release --target wasm32-wasip1
 ```
 
-The hook builds locally but does not publish a release automatically.
-
-Install the latest release in Sunbird with:
+The checked-in component can be installed directly from:
 
 ```text
-https://github.com/TheGloved1/Qouter/releases/latest/download/qouter-rust.wasm
+https://raw.githubusercontent.com/TheGloved1/Qouter/rust-port/packed/qouter-rust.wasm
 ```
 
-The generated `.wasm` is intentionally kept as a GitHub Release asset rather than committed to this repository.
+The packed component is committed so Sunbird's `Install from URL` can download it as a direct raw file.
 
 Image clipboard copying is still not exposed by Sunbird's typed SDK; the Rust version focuses on producing and sending a real PNG attachment.

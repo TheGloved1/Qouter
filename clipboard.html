@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Qouter — Copy image</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, sans-serif;
+      background: #17181c;
+      color: #f2f3f5;
+    }
+    body {
+      box-sizing: border-box;
+      display: grid;
+      min-height: 100vh;
+      margin: 0;
+      place-items: center;
+      padding: 24px;
+    }
+    main {
+      width: min(720px, 100%);
+      padding: 24px;
+      border: 1px solid #34363d;
+      border-radius: 16px;
+      background: #202126;
+      box-shadow: 0 18px 60px #0008;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.35rem; }
+    p { color: #b5bac1; }
+    img {
+      display: block;
+      width: 100%;
+      height: auto;
+      margin: 20px 0;
+      border-radius: 10px;
+      background: #000;
+    }
+    button, a {
+      display: inline-block;
+      box-sizing: border-box;
+      margin: 4px 8px 4px 0;
+      padding: 11px 16px;
+      border: 0;
+      border-radius: 8px;
+      color: #fff;
+      background: #5865f2;
+      font: inherit;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    a { background: #34363d; }
+    #status { min-height: 1.4em; color: #b5bac1; }
+    .error { color: #f38688 !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Qouter image</h1>
+    <p>Click the button below to put this PNG on your system clipboard.</p>
+    <img id="preview" alt="Quote image preview">
+    <button id="copy" type="button">Copy image</button>
+    <a id="download" download="qouter-quote.png">Download PNG</a>
+    <p id="status" role="status"></p>
+  </main>
+  <script>
+    const status = document.getElementById('status');
+    const encoded = location.hash.slice(1);
+
+    function fail(message) {
+      status.textContent = message;
+      status.classList.add('error');
+      document.getElementById('copy').disabled = true;
+    }
+
+    let blob;
+    try {
+      if (!encoded) throw new Error('The quote image is missing.');
+      const raw = atob(encoded);
+      const bytes = Uint8Array.from(raw, character => character.charCodeAt(0));
+      blob = new Blob([bytes], { type: 'image/png' });
+      const url = URL.createObjectURL(blob);
+      document.getElementById('preview').src = url;
+      document.getElementById('download').href = url;
+    } catch (error) {
+      fail(error.message || 'Could not read the quote image.');
+    }
+
+    document.getElementById('copy').addEventListener('click', async () => {
+      if (!blob) return;
+      if (!navigator.clipboard || !window.ClipboardItem) {
+        fail('This browser does not support copying images to the clipboard.');
+        return;
+      }
+      try {
+        await navigator.clipboard.write([
+          new ClipboardItem({ 'image/png': blob }),
+        ]);
+        status.classList.remove('error');
+        status.textContent = 'Copied PNG to the system clipboard.';
+      } catch (error) {
+        fail('The browser blocked clipboard access. Click Copy image again or use Download PNG.');
+      }
+    });
+  </script>
+</body>
+</html>

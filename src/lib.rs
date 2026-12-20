@@ -11,9 +11,9 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 #[cfg(not(test))]
 use std::cell::RefCell;
 
-use fontdue::Font;
 #[cfg(not(test))]
 use exports::sunbird::plugin::ui_handler::Event as UiEvent;
+use fontdue::Font;
 #[cfg(not(test))]
 use sunbird::plugin::{
     appearance::fonts,
@@ -23,26 +23,9 @@ use sunbird::plugin::{
     settings::{self, Kind, Select, Spec, SwitchSpec, Value},
     types::{Icon, Place},
     ui::{
-        Action,
-        Align,
-        Button,
-        ButtonStyle,
-        Choice,
-        Component,
-        Dialog,
-        DialogSize,
-        Image,
-        MessageAction,
-        Mounted,
-        Node,
-        Space,
-        Stack,
-        Text,
-        TextStyle,
-        add_message_action,
-        copy,
-        open_dialog,
-        toast,
+        Action, Align, Button, ButtonStyle, Choice, Component, Dialog, DialogSize, Image,
+        MessageAction, Mounted, Node, Space, Stack, Text, TextStyle, add_message_action,
+        open_dialog, open_url, toast,
     },
 };
 
@@ -233,7 +216,6 @@ struct QuoteDraft {
     channel: String,
     filename: String,
     png: Vec<u8>,
-    copy_text: String,
 }
 
 #[cfg(not(test))]
@@ -823,7 +805,6 @@ async fn build_quote(message: &Message) -> Result<QuoteDraft, String> {
         channel: channel.to_string(),
         filename,
         png,
-        copy_text: content,
     })
 }
 
@@ -903,6 +884,13 @@ fn png_data_uri(png: &[u8]) -> String {
     format!("data:image/png;base64,{}", STANDARD.encode(png))
 }
 
+fn clipboard_helper_url(png: &[u8]) -> String {
+    format!(
+        "https://cdn.jsdelivr.net/gh/TheGloved1/Qouter@rust-port/clipboard.html#{}",
+        STANDARD.encode(png)
+    )
+}
+
 #[cfg(not(test))]
 fn open_quote_preview(draft: QuoteDraft) -> Result<QuotePreview, String> {
     let image = Node::create(
@@ -916,7 +904,7 @@ fn open_quote_preview(draft: QuoteDraft) -> Result<QuotePreview, String> {
     let hint = Node::create(
         2,
         &Component::Text(Text {
-            value: "Preview ready. Send the PNG to this channel, or copy the original quote text."
+            value: "Preview ready. Send the PNG to this channel, or open the secure copy helper."
                 .to_owned(),
             style: TextStyle::Muted,
             color: None,
@@ -943,7 +931,7 @@ fn open_quote_preview(draft: QuoteDraft) -> Result<QuotePreview, String> {
     )?;
     for (tag, label, style) in [
         (4, "Cancel", ButtonStyle::Secondary),
-        (5, "Copy quote text", ButtonStyle::Secondary),
+        (5, "Copy image", ButtonStyle::Secondary),
         (6, "Send to channel", ButtonStyle::Primary),
     ] {
         let button = Node::create(
@@ -991,7 +979,7 @@ thread_local! {
    settings: Options,
    grants: [discord_write, http],
    description: "Creates and sends a real PNG quote image from a Discord message",
-   version: "1.1.1",
+   version: "1.1.2",
    author: "TheGloved1",
 )]
 impl Plugin for Qouter {
@@ -1045,12 +1033,21 @@ impl Plugin for Qouter {
                 PREVIEW.take();
             }
             5 => {
-                PREVIEW.with_borrow(|preview| {
-                    if let Some(preview) = preview {
-                        copy(&preview.draft.copy_text);
-                    }
+                let url = PREVIEW.with_borrow(|preview| {
+                    preview
+                        .as_ref()
+                        .map(|preview| clipboard_helper_url(&preview.draft.png))
                 });
-                toast("Quote text copied to the system clipboard");
+                let Some(url) = url else {
+                    return;
+                };
+                match open_url(&url) {
+                    Ok(()) => toast("Click Copy image in the opened page to copy the PNG"),
+                    Err(error) => toast(&format!(
+                        "Could not open image copy helper: {}",
+                        error.name()
+                    )),
+                }
             }
             6 => {
                 let Some(preview) = PREVIEW.take() else {
@@ -1229,13 +1226,8 @@ mod tests {
 
     #[test]
     fn preview_data_uri_contains_the_generated_png() {
-        let png = render_quote(
-            "Preview this image",
-            "Gloves",
-            None,
-            &options("noto-sans"),
-        )
-        .expect("preview quote should render");
+        let png = render_quote("Preview this image", "Gloves", None, &options("noto-sans"))
+            .expect("preview quote should render");
         let uri = png_data_uri(&png);
         let encoded = uri
             .strip_prefix("data:image/png;base64,")
@@ -1244,6 +1236,21 @@ mod tests {
             .decode(encoded)
             .expect("preview data URI should contain valid base64");
         assert_eq!(decoded, png, "preview must display the exact generated PNG");
+    }
+
+    #[test]
+    fn clipboard_helper_url_keeps_png_in_the_fragment() {
+        let png = render_quote("Copy this image", "Gloves", None, &options("noto-sans"))
+            .expect("copy quote should render");
+        let url = clipboard_helper_url(&png);
+        let encoded = url
+            .strip_prefix("https://cdn.jsdelivr.net/gh/TheGloved1/Qouter@rust-port/clipboard.html#")
+            .expect("copy helper should use the pinned HTTPS page");
+        assert_eq!(
+            STANDARD.decode(encoded).expect("fragment should be base64"),
+            png,
+            "copy helper must receive the exact PNG without putting it in a query"
+        );
     }
 
     #[test]

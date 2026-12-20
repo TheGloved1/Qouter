@@ -7,37 +7,146 @@
 use std::cell::RefCell;
 use std::io::Cursor;
 
+use fontdue::Font;
 use sunbird::plugin::{
+    appearance::fonts,
     discord_write::{Write, WriteMethod, send},
     entities::Message,
     http::{Method as HttpMethod, Request as HttpRequest, fetch},
+    settings::{self, Kind, Select, Spec, SwitchSpec, Value},
     types::Icon,
     ui::{Action, Choice, MessageAction, add_message_action, toast},
 };
 
-#[derive(sunbird_sdk::Settings)]
 struct Options {
-    #[setting(
-        key = "grayscale",
-        title = "Grayscale by default",
-        description = "Render the avatar side of the quote in grayscale",
-        default = true
-    )]
     grayscale: bool,
-    #[setting(
-        key = "showWatermark",
-        title = "Show watermark by default",
-        description = "Add the watermark to generated quote images",
-        default = false
-    )]
     show_watermark: bool,
-    #[setting(
-        key = "watermark",
-        title = "Watermark text",
-        description = "Watermark text, limited to 32 characters",
-        default = "Made with Qouter"
-    )]
     watermark: String,
+    font: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OptionsKey {
+    Grayscale,
+    ShowWatermark,
+    Watermark,
+    Font,
+}
+
+impl std::str::FromStr for OptionsKey {
+    type Err = ();
+
+    fn from_str(key: &str) -> Result<Self, Self::Err> {
+        match key {
+            "grayscale" => Ok(Self::Grayscale),
+            "showWatermark" => Ok(Self::ShowWatermark),
+            "watermark" => Ok(Self::Watermark),
+            "font" => Ok(Self::Font),
+            _ => Err(()),
+        }
+    }
+}
+
+fn setting_text(key: &str, default: &str) -> String {
+    match settings::get(key) {
+        Value::Text(value) => value,
+        _ => default.to_owned(),
+    }
+}
+
+fn setting_switch(key: &str, default: bool) -> bool {
+    match settings::get(key) {
+        Value::Switch(value) => value,
+        _ => default,
+    }
+}
+
+fn setting_choice(value: &str, label: &str) -> settings::Choice {
+    settings::Choice {
+        value: value.to_owned(),
+        label: label.to_owned(),
+    }
+}
+
+fn font_choices() -> Vec<settings::Choice> {
+    let installed = fonts().unwrap_or_default();
+    let noto_installed = installed
+        .iter()
+        .any(|family| family.eq_ignore_ascii_case("Noto Sans"));
+    let bold_installed = installed.iter().any(|family| {
+        family.eq_ignore_ascii_case("Noto Sans Bold")
+            || family.eq_ignore_ascii_case("Noto Sans:style=Bold")
+    });
+
+    vec![
+        setting_choice(
+            "noto-sans",
+            if noto_installed {
+                "Noto Sans (installed)"
+            } else {
+                "Noto Sans (bundled)"
+            },
+        ),
+        setting_choice(
+            "noto-sans-bold",
+            if bold_installed {
+                "Noto Sans Bold (installed)"
+            } else {
+                "Noto Sans Bold (bundled)"
+            },
+        ),
+    ]
+}
+
+impl Options {
+    fn define() {
+        settings::define(&[
+            Spec {
+                key: "grayscale".to_owned(),
+                title: "Grayscale by default".to_owned(),
+                description: Some("Render the avatar side of the quote in grayscale".to_owned()),
+                kind: Kind::Switch(SwitchSpec {
+                    default: true,
+                    holds: None,
+                }),
+            },
+            Spec {
+                key: "showWatermark".to_owned(),
+                title: "Show watermark by default".to_owned(),
+                description: Some("Add the watermark to generated quote images".to_owned()),
+                kind: Kind::Switch(SwitchSpec {
+                    default: false,
+                    holds: None,
+                }),
+            },
+            Spec {
+                key: "watermark".to_owned(),
+                title: "Watermark text".to_owned(),
+                description: Some("Watermark text, limited to 32 characters".to_owned()),
+                kind: Kind::Text("Made with Qouter".to_owned()),
+            },
+            Spec {
+                key: "font".to_owned(),
+                title: "Quote image font".to_owned(),
+                description: Some(
+                    "Choose a bundled font. Sunbird can report installed family names, but WASM plugins cannot read arbitrary host font files.".to_owned(),
+                ),
+                kind: Kind::Select(Select {
+                    options: font_choices(),
+                    default: "noto-sans".to_owned(),
+                }),
+            },
+        ]);
+    }
+
+    fn load() -> Self {
+        Self {
+            grayscale: setting_switch("grayscale", true),
+            show_watermark: setting_switch("showWatermark", false),
+            watermark: setting_text("watermark", "Made with Qouter"),
+            font: setting_text("font", "noto-sans"),
+        }
+    }
 }
 
 #[derive(sunbird_sdk::ToJson)]
@@ -290,11 +399,11 @@ fn draw_glyph(canvas: &mut Canvas, character: char, x: i32, y: i32, scale: i32, 
     }
 }
 
-fn text_width(text: &str, scale: i32) -> i32 {
+fn bitmap_text_width(text: &str, scale: i32) -> i32 {
     text.chars().count() as i32 * scale * 6 - scale
 }
 
-fn draw_centered(
+fn draw_centered_bitmap(
     canvas: &mut Canvas,
     text: &str,
     center_x: i32,
@@ -302,11 +411,74 @@ fn draw_centered(
     scale: i32,
     color: [u8; 4],
 ) {
-    let mut x = center_x - text_width(text, scale) / 2;
+    let mut x = center_x - bitmap_text_width(text, scale) / 2;
     for character in text.chars() {
         draw_glyph(canvas, character, x, y, scale, color);
         x += scale * 6;
     }
+}
+
+const NOTO_SANS: &[u8] = include_bytes!("../assets/noto-sans-regular.ttf");
+const NOTO_SANS_BOLD: &[u8] = include_bytes!("../assets/noto-sans-bold.ttf");
+
+fn quote_font(name: &str) -> Font {
+    let bytes = if name == "noto-sans-bold" {
+        NOTO_SANS_BOLD
+    } else {
+        NOTO_SANS
+    };
+    Font::from_bytes(bytes, fontdue::FontSettings::default())
+        .expect("bundled Qouter font must be valid")
+}
+
+fn font_text_width(font: &Font, text: &str, size: f32) -> i32 {
+    text.chars()
+        .map(|character| font.metrics(character, size).advance_width)
+        .sum::<f32>()
+        .ceil() as i32
+}
+
+fn draw_font_text(
+    canvas: &mut Canvas,
+    font: &Font,
+    text: &str,
+    x: i32,
+    y: i32,
+    size: f32,
+    color: [u8; 4],
+) {
+    let mut cursor_x = x as f32;
+    for character in text.chars() {
+        let (metrics, bitmap) = font.rasterize(character, size);
+        for bitmap_y in 0..metrics.height {
+            for bitmap_x in 0..metrics.width {
+                let coverage = bitmap[bitmap_y * metrics.width + bitmap_x] as u16;
+                if coverage == 0 {
+                    continue;
+                }
+                let alpha = ((color[3] as u16 * coverage) / 255) as u8;
+                canvas.blend(
+                    cursor_x.round() as i32 + metrics.xmin + bitmap_x as i32,
+                    y + bitmap_y as i32,
+                    [color[0], color[1], color[2], alpha],
+                );
+            }
+        }
+        cursor_x += metrics.advance_width;
+    }
+}
+
+fn draw_font_centered(
+    canvas: &mut Canvas,
+    font: &Font,
+    text: &str,
+    center_x: i32,
+    y: i32,
+    size: f32,
+    color: [u8; 4],
+) {
+    let width = font_text_width(font, text, size);
+    draw_font_text(canvas, font, text, center_x - width / 2, y, size, color);
 }
 
 fn wrap(text: &str, max_chars: usize) -> Vec<String> {
@@ -421,6 +593,7 @@ fn render_quote(
 ) -> Result<Vec<u8>, String> {
     let mut canvas = Canvas::new(1200, 600);
     canvas.fill([0, 0, 0, 255]);
+    let font = quote_font(&options.font);
 
     if let Some(avatar) = avatar {
         draw_avatar(&mut canvas, avatar, options.grayscale);
@@ -440,10 +613,19 @@ fn render_quote(
                 canvas.set(x, y, color);
             }
         }
+        // Only draw the initial in the fallback panel. It must never be drawn
+        // over a real avatar returned by Discord.
+        let initial = username.chars().next().unwrap_or('?').to_ascii_uppercase();
+        draw_font_centered(
+            &mut canvas,
+            &font,
+            &initial.to_string(),
+            300,
+            205,
+            180.0,
+            [255, 255, 255, 255],
+        );
     }
-
-    let initial = username.chars().next().unwrap_or('?').to_ascii_uppercase();
-    draw_glyph(&mut canvas, initial, 270, 235, 18, [255, 255, 255, 255]);
 
     for y in 0..600_i32 {
         for x in 200..600_i32 {
@@ -459,43 +641,47 @@ fn render_quote(
     let total = visible.len() as i32 * line_height + 60 + author_height + 28;
     let first_y = (600 - total) / 2;
     for (index, line) in visible.iter().enumerate() {
-        draw_centered(
+        draw_font_centered(
             &mut canvas,
+            &font,
             line,
             900,
             first_y + index as i32 * line_height,
-            4,
+            42.0,
             [255, 255, 255, 255],
         );
     }
     let author_y = first_y + visible.len() as i32 * line_height + 60;
-    draw_centered(
+    draw_font_centered(
         &mut canvas,
+        &font,
         &format!("- {}", username.to_ascii_uppercase()),
         900,
         author_y,
-        3,
+        28.0,
         [255, 255, 255, 255],
     );
-    draw_centered(
+    draw_font_centered(
         &mut canvas,
+        &font,
         &format!("@{}", username.to_ascii_uppercase()),
         900,
         author_y + 28,
-        3,
+        28.0,
         [150, 150, 150, 255],
     );
 
     if options.show_watermark && !options.watermark.is_empty() {
         let watermark = options.watermark.chars().take(32).collect::<String>();
-        let width = text_width(&watermark, 2);
+        let width = font_text_width(&font, &watermark.to_ascii_uppercase(), 20.0);
         let x = 1180 - width / 2;
-        draw_centered(
+        draw_font_centered(
             &mut canvas,
+            &font,
             &watermark.to_ascii_uppercase(),
             x,
             570,
-            2,
+            20.0,
             [150, 150, 150, 255],
         );
     }
@@ -605,7 +791,7 @@ thread_local! {
    settings: Options,
    grants: [discord_write, http],
    description: "Creates and sends a real PNG quote image from a Discord message",
-   version: "1.0.0",
+   version: "1.1.0",
    author: "TheGloved1",
 )]
 impl Plugin for Qouter {

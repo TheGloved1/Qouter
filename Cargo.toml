@@ -8,5 +8,6 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
+fontdue = "0.9"
 png = "0.17"
 sunbird-sdk = { git = "https://github.com/sunbird-tools/sunbird.git", package = "sunbird-sdk" }
